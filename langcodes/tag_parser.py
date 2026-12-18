@@ -217,18 +217,24 @@ def parse_subtags(subtags, expect=EXTLANG):
     Parse everything that comes after the language tag: scripts, territories,
     variants, and assorted extensions.
     """
-    # We parse the parts of a language code recursively: each step of
-    # language code parsing handles one component of the code, recurses
-    # to handle the rest of the code, and adds what it found onto the
-    # list of things that were in the rest of the code.
-    #
-    # This could just as well have been iterative, but the loops would have
-    # been convoluted.
-    #
-    # So here's the base case.
-    if not subtags:
-        return []
+    # We parse the parts of a language code in a loop: each step of
+    # language code parsing handles one component of the code, adds what it
+    # found to the list, and moves on to the rest of the code. (This used to
+    # recurse once per subtag, so a long tag raised RecursionError.)
+    parsed = []
+    index = 0
+    while index < len(subtags):
+        step, index, expect = _parse_next_subtag(subtags, index, expect)
+        parsed.extend(step)
+    return parsed
 
+
+def _parse_next_subtag(subtags, index, expect):
+    """
+    Parse the subtag at `index` (and, for extlangs and extensions, the
+    subtags that belong with it). Returns the parsed items, the index of the
+    next unparsed subtag, and the subtag type expected next.
+    """
     # There's a subtag that comes next. We need to find out what it is.
     #
     # The primary thing that distinguishes different types of subtags is
@@ -236,7 +242,7 @@ def parse_subtags(subtags, expect=EXTLANG):
     # parameter keeps track of where we are in that order. expect=TERRITORY,
     # for example, means we're expecting a territory code, or anything later
     # (because everything but the language is optional).
-    subtag = subtags[0]
+    subtag = subtags[index]
     tag_length = len(subtag)
 
     # In the usual case, our goal is to recognize what kind of tag this is,
@@ -252,7 +258,8 @@ def parse_subtags(subtags, expect=EXTLANG):
         # We don't need to check anything about the order, because extensions
         # necessarily come last.
         if subtag.isalnum():
-            return parse_extension(subtags)
+            step, end = _split_extension(subtags, index)
+            return step, end, EXTENSION
         else:
             subtag_error(subtag)
 
@@ -270,7 +277,8 @@ def parse_subtags(subtags, expect=EXTLANG):
             # function, though, we need to check whether we're in the right
             # place in order.
             if expect <= EXTLANG:
-                return parse_extlang(subtags)
+                step, end = _split_extlang(subtags, index)
+                return step, end, SCRIPT
             else:
                 order_error(subtag, EXTLANG, expect)
         elif subtag.isdigit():
@@ -324,8 +332,8 @@ def parse_subtags(subtags, expect=EXTLANG):
         elif tagtype == TERRITORY:
             subtag = subtag.upper()
 
-        # Recurse on the remaining subtags.
-        return [(typename, subtag)] + parse_subtags(subtags[1:], expect)
+        # Move on to the remaining subtags.
+        return [(typename, subtag)], index + 1, expect
 
 
 def parse_extlang(subtags):
@@ -343,12 +351,21 @@ def parse_extlang(subtags):
     and differ only in whether they explicitly spell out that Cantonese is a
     kind of Chinese.
     """
-    index = 0
+    parsed, end = _split_extlang(subtags, 0)
+    return parsed + parse_subtags(subtags[end:], SCRIPT)
+
+
+def _split_extlang(subtags, start):
+    """
+    Collect the 1 to 3 extlang subtags that begin at `start`. Returns them
+    and the index of the first subtag after them.
+    """
+    index = start
     parsed = []
-    while index < len(subtags) and len(subtags[index]) == 3 and index < 3:
+    while index < len(subtags) and len(subtags[index]) == 3 and index - start < 3:
         parsed.append(('extlang', subtags[index]))
         index += 1
-    return parsed + parse_subtags(subtags[index:], SCRIPT)
+    return parsed, index
 
 
 def parse_extension(subtags):
@@ -363,31 +380,37 @@ def parse_extension(subtags):
     If the singleton is 'x', it's a private use extension, and consumes the
     rest of the tag. Otherwise, it stops at the next singleton.
     """
-    subtag = subtags[0]
-    if len(subtags) == 1:
+    parsed, end = _split_extension(subtags, 0)
+    # After an extension, expect to find nothing but more extensions.
+    return parsed + parse_subtags(subtags[end:], EXTENSION)
+
+
+def _split_extension(subtags, start):
+    """
+    Collect the extension (singleton plus its subtags) that begins at
+    `start`. Returns it and the index of the first subtag after it.
+    """
+    subtag = subtags[start]
+    if len(subtags) - start == 1:
         raise LanguageTagError(f"The subtag {subtag!r} must be followed by something")
 
     if subtag == 'x':
         # Private use. Everything after this is arbitrary codes that we
         # can't look up.
-        return [('private', '-'.join(subtags))]
+        return [('private', '-'.join(subtags[start:]))], len(subtags)
 
     else:
         # Look for the next singleton, if there is one.
-        boundary = 1
+        boundary = start + 1
         while boundary < len(subtags) and len(subtags[boundary]) != 1:
             boundary += 1
 
-        if boundary == 1:
+        if boundary == start + 1:
             raise LanguageTagError(
                 "Tag extensions may not contain two singletons in a row"
             )
-        # We've parsed a complete extension subtag. Return to the main
-        # parse_subtags function, but expect to find nothing but more
-        # extensions at this point.
-        return [('extension', '-'.join(subtags[:boundary]))] + parse_subtags(
-            subtags[boundary:], EXTENSION
-        )
+        # We've parsed a complete extension subtag.
+        return [('extension', '-'.join(subtags[start:boundary]))], boundary
 
 
 class LanguageTagError(ValueError):
