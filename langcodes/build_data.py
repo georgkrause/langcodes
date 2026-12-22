@@ -161,7 +161,7 @@ def build_data():
     }
     alpha3_biblio = {}
     norm_macrolanguages = {}
-    for alias_type in ['languageAlias', 'scriptAlias', 'territoryAlias']:
+    for alias_type in ['languageAlias', 'scriptAlias', 'territoryAlias', 'variantAlias']:
         aliases = alias_data[alias_type]
         # Initially populate 'languageAlias' with the aliases from the IANA file
         if alias_type == 'languageAlias':
@@ -214,6 +214,14 @@ def build_data():
                     elif value['_reason'] == 'bibliographic':
                         alpha3_biblio[replacement] = code
 
+    for region, territory in replacements['territoryAlias'].items():
+        if region.isdigit():
+            sign_language = replacements['languageAlias'].get(
+                f"sgn-{territory.lower()}"
+            )
+            if sign_language is not None:
+                replacements['languageAlias'][f"sgn-{region}"] = sign_language
+
     validity_regex = read_validity_regex()
 
     # Write the contents of data_dicts.py.
@@ -230,6 +238,9 @@ def build_data():
         write_python_set(outfile, 'ALL_SCRIPTS', all_scripts)
         write_python_dict(
             outfile, 'TERRITORY_REPLACEMENTS', replacements['territoryAlias']
+        )
+        write_python_dict(
+            outfile, 'VARIANT_REPLACEMENTS', replacements['variantAlias']
         )
         write_python_dict(outfile, 'MACROLANGUAGES', macrolanguages)
         write_python_dict(outfile, 'NORMALIZED_MACROLANGUAGES', norm_macrolanguages)
