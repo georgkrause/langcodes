@@ -24,7 +24,9 @@ from langcodes.data_dicts import (
     LANGUAGE_REPLACEMENTS,
     LANGUAGE_ALPHA3,
     LANGUAGE_ALPHA3_BIBLIOGRAPHIC,
+    SCRIPT_REPLACEMENTS,
     TERRITORY_REPLACEMENTS,
+    VARIANT_REPLACEMENTS,
     NORMALIZED_MACROLANGUAGES,
     LIKELY_SUBTAGS,
     VALIDITY,
@@ -312,6 +314,12 @@ class Language:
                     data.update(Language.get(norm, normalize).to_dict())
                 else:
                     data.setdefault('extlangs', []).append(value)
+            elif typ == 'variant' and normalize:
+                if value.lower() == 'heploc' and 'hepburn' in data.get('variants', ()):
+                    data['variants'].remove('hepburn')
+                data.setdefault('variants', []).append(
+                    VARIANT_REPLACEMENTS.get(value.lower(), value)
+                )
             elif typ in {'extlang', 'variant', 'extension'}:
                 data.setdefault(typ + 's', []).append(value)
             elif typ == 'language':
@@ -332,6 +340,8 @@ class Language:
                     data['territory'] = TERRITORY_REPLACEMENTS.get(value.lower(), value)
                 else:
                     data['territory'] = value
+            elif typ == 'script' and normalize:
+                data['script'] = SCRIPT_REPLACEMENTS.get(value.lower(), value)
             elif typ == 'grandfathered':
                 # If we got here, we got a grandfathered tag but we were asked
                 # not to normalize it, or the CLDR data doesn't know how to
